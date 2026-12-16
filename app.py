@@ -1,5 +1,9 @@
 import streamlit as st
 import random
+import io
+import wave
+import math
+import struct
 
 # ---------------- PAGE CONFIGURATION ----------------
 
@@ -35,7 +39,7 @@ h1, h2, h3, p, label {
 
 .subtitle {
     text-align: center;
-    color: #c7c4ed !important;
+    color: #d8d4ff !important;
     font-size: 17px;
 }
 
@@ -43,44 +47,79 @@ h1, h2, h3, p, label {
     background: rgba(255,255,255,0.08);
     border: 1px solid rgba(167,139,250,0.5);
     border-radius: 18px;
-    padding: 25px;
+    padding: 22px;
     text-align: center;
     margin: 20px 0;
-    box-shadow: 0 0 20px rgba(139,92,246,0.15);
 }
 
 .question {
     font-size: 38px;
     font-weight: bold;
-    color: #ffffff;
-    margin-top: 12px;
-}
-
-.meteor {
-    font-size: 55px;
+    color: white;
     text-align: center;
+    margin: 20px 0;
 }
 
+/* Floating meteoroid answer buttons */
 div.stButton > button {
     width: 100%;
-    min-height: 75px;
-    border-radius: 15px;
-    border: 1px solid #8b5cf6;
-    background: linear-gradient(135deg, #312e81, #6d28d9);
-    color: white;
-    font-size: 21px;
-    font-weight: bold;
+    min-height: 125px;
+    border-radius: 45% 45% 42% 42%;
+    border: 2px solid #b9a1ff;
+    background: radial-gradient(circle at 35% 25%, #8270c9, #39246f 65%, #21143f);
+    color: #ffffff !important;
+    font-size: 25px !important;
+    font-weight: 900 !important;
+    text-shadow: 0 2px 5px #100824;
+    box-shadow: 0 0 18px rgba(147,112,219,0.45);
+    animation: floatMeteor 2.5s ease-in-out infinite;
     transition: 0.25s;
 }
 
 div.stButton > button:hover {
-    border-color: #c4b5fd;
-    background: linear-gradient(135deg, #6d28d9, #9333ea);
-    transform: translateY(-3px);
+    border: 2px solid #ffffff;
+    background: radial-gradient(circle at 35% 25%, #b69cff, #6538a8 70%, #29134e);
+    transform: scale(1.06);
+    color: white !important;
 }
 
 div.stButton > button:disabled {
-    opacity: 0.55;
+    opacity: 0.65;
+}
+
+@keyframes floatMeteor {
+    0%, 100% { transform: translateY(0px) rotate(-2deg); }
+    50% { transform: translateY(-9px) rotate(2deg); }
+}
+
+/* Feedback messages */
+[data-testid="stAlert"] {
+    background-color: #211b45 !important;
+    border: 1px solid #a78bfa !important;
+    border-radius: 12px;
+}
+
+[data-testid="stAlert"] p,
+[data-testid="stAlert"] div,
+[data-testid="stAlert"] span {
+    color: #ffffff !important;
+    font-weight: 700 !important;
+}
+
+/* Blast animation */
+.blast {
+    text-align: center;
+    font-size: 48px;
+    font-weight: bold;
+    color: #ffd166;
+    text-shadow: 0 0 15px #ff7b00, 0 0 30px #ffcc00;
+    animation: explode 0.7s ease-in-out;
+}
+
+@keyframes explode {
+    0% { transform: scale(0.2); opacity: 0; }
+    60% { transform: scale(1.3); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
 }
 
 div[data-testid="stMetric"] {
@@ -88,13 +127,6 @@ div[data-testid="stMetric"] {
     padding: 15px;
     border-radius: 14px;
     border: 1px solid rgba(167,139,250,0.3);
-}
-
-.footer {
-    text-align: center;
-    color: #aaa6d1;
-    font-size: 13px;
-    margin-top: 35px;
 }
 
 [data-testid="stSidebar"] {
@@ -105,25 +137,55 @@ div[data-testid="stMetric"] {
     color: white;
 }
 
-@media (max-width: 600px) {
-    .main-title {
-        font-size: 30px;
-    }
+.footer {
+    text-align: center;
+    color: #c7c4ed;
+    font-size: 13px;
+    margin-top: 35px;
+}
 
-    .question {
-        font-size: 29px;
-    }
+@media (max-width: 600px) {
+    .main-title { font-size: 29px; }
+    .question { font-size: 29px; }
 
     div.stButton > button {
-        font-size: 17px;
-        min-height: 65px;
+        min-height: 90px;
+        font-size: 20px !important;
     }
 }
 </style>
 """, unsafe_allow_html=True)
 
 
-# ---------------- GAME FUNCTIONS ----------------
+# ---------------- SOUND EFFECT ----------------
+
+def create_blast_sound():
+    """Create a short original electronic blast sound."""
+    sample_rate = 22050
+    duration = 0.45
+    audio_buffer = io.BytesIO()
+
+    with wave.open(audio_buffer, "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(sample_rate)
+
+        frames = []
+
+        for i in range(int(sample_rate * duration)):
+            t = i / sample_rate
+            frequency = 180 - (130 * t / duration)
+            envelope = (1 - t / duration) ** 2
+            value = math.sin(2 * math.pi * frequency * t)
+            sample = int(14000 * envelope * value)
+            frames.append(struct.pack("<h", sample))
+
+        wav_file.writeframes(b"".join(frames))
+
+    return audio_buffer.getvalue()
+
+
+# ---------------- QUESTION GENERATOR ----------------
 
 def generate_question(difficulty):
     if difficulty == "Easy":
@@ -161,9 +223,6 @@ def generate_question(difficulty):
         answer = random.randint(2, 12)
         a = b * answer
 
-    question = f"{a} {operation} {b}"
-
-    # Generate three different incorrect answers
     options = {answer}
 
     while len(options) < 4:
@@ -177,33 +236,13 @@ def generate_question(difficulty):
     random.shuffle(options)
 
     return {
-        "question": question,
+        "question": f"{a} {operation} {b}",
         "answer": answer,
         "options": options
     }
 
 
-def start_new_question():
-    st.session_state.question_data = generate_question(
-        st.session_state.difficulty
-    )
-    st.session_state.answered = False
-    st.session_state.feedback = None
-    st.session_state.round += 1
-
-
-def check_answer(selected_answer):
-    correct_answer = st.session_state.question_data["answer"]
-
-    st.session_state.answered = True
-
-    if selected_answer == correct_answer:
-        st.session_state.score += 10
-        st.session_state.feedback = "correct"
-        st.balloons()
-    else:
-        st.session_state.feedback = "wrong"
-
+# ---------------- GAME STATE ----------------
 
 def reset_game():
     st.session_state.score = 0
@@ -215,7 +254,28 @@ def reset_game():
     )
 
 
-# ---------------- SESSION STATE ----------------
+def next_question():
+    st.session_state.round += 1
+    st.session_state.question_data = generate_question(
+        st.session_state.difficulty
+    )
+    st.session_state.answered = False
+    st.session_state.feedback = None
+
+
+def check_answer(selected_answer):
+    correct_answer = st.session_state.question_data["answer"]
+
+    st.session_state.answered = True
+
+    if selected_answer == correct_answer:
+        st.session_state.score += 10
+        st.session_state.feedback = "correct"
+    else:
+        st.session_state.feedback = "wrong"
+
+
+# ---------------- INITIALIZE SESSION ----------------
 
 if "score" not in st.session_state:
     st.session_state.score = 0
@@ -233,9 +293,7 @@ if "difficulty" not in st.session_state:
     st.session_state.difficulty = "Easy"
 
 if "question_data" not in st.session_state:
-    st.session_state.question_data = generate_question(
-        st.session_state.difficulty
-    )
+    st.session_state.question_data = generate_question("Easy")
 
 
 # ---------------- SIDEBAR ----------------
@@ -243,27 +301,32 @@ if "question_data" not in st.session_state:
 with st.sidebar:
     st.title("🚀 Game Settings")
 
-    st.selectbox(
+    selected_difficulty = st.selectbox(
         "Choose Difficulty",
         ["Easy", "Medium", "Hard"],
-        key="difficulty",
-        on_change=reset_game
+        index=["Easy", "Medium", "Hard"].index(
+            st.session_state.difficulty
+        )
     )
 
-    st.markdown("---")
+    if selected_difficulty != st.session_state.difficulty:
+        st.session_state.difficulty = selected_difficulty
+        reset_game()
+        st.rerun()
 
+    st.markdown("---")
     st.subheader("🎯 How to Play")
+
     st.write("1. Read the maths question.")
-    st.write("2. Look at the four meteoroids.")
-    st.write("3. Select the correct answer.")
-    st.write("4. Earn 10 points for every correct answer!")
+    st.write("2. Find the correct answer.")
+    st.write("3. Select the matching meteoroid.")
+    st.write("4. Blast it and earn 10 points!")
 
     st.markdown("---")
+    st.caption("Keep practising, Space Explorer! ☄️")
 
-    st.caption("Keep practising and beat your high score!")
 
-
-# ---------------- MAIN GAME SCREEN ----------------
+# ---------------- MAIN GAME ----------------
 
 st.markdown(
     '<div class="main-title">☄️ MATH METEOR BLASTER</div>',
@@ -289,62 +352,84 @@ with col2:
 with col3:
     st.metric("🚀 Difficulty", st.session_state.difficulty)
 
-# Question area
+# Mission heading
 st.markdown("""
 <div class="mission-box">
-    <div class="meteor">🌌 ☄️ 🌠</div>
-    <h3>YOUR NEXT MISSION</h3>
+    <h2>🌌 YOUR NEXT MISSION 🌌</h2>
+    <p>Four meteoroids are approaching!</p>
 </div>
 """, unsafe_allow_html=True)
 
+# Maths question
 st.markdown(
-    f'<div class="question" style="text-align:center;">'
+    f'<div class="question">'
     f'{st.session_state.question_data["question"]} = ?'
     f'</div>',
     unsafe_allow_html=True
 )
 
-st.write("")
 st.markdown(
-    "<p style='text-align:center;'>Choose the meteoroid with the correct answer!</p>",
+    "<p style='text-align:center;'>☄️ Select the meteoroid containing the correct answer!</p>",
     unsafe_allow_html=True
 )
 
-# Four answer choices
-options = st.session_state.question_data["options"]
+st.write("")
 
+# Answer meteoroids
+options = st.session_state.question_data["options"]
 columns = st.columns(4)
 
 for index, option in enumerate(options):
     with columns[index]:
         if st.button(
-            f"☄️\n\n{option}",
-            key=f"answer_{st.session_state.round}_{index}",
+            f"☄️\n{option}",
+            key=f"meteor_{st.session_state.round}_{index}",
             disabled=st.session_state.answered
         ):
             check_answer(option)
             st.rerun()
 
 
-# ---------------- FEEDBACK ----------------
+# ---------------- ANSWER FEEDBACK ----------------
 
 if st.session_state.feedback == "correct":
-    st.success("💥 BOOM! Correct answer! You earned 10 points!")
-    st.markdown("### ✨ Great job, Space Explorer!")
+
+    st.markdown(
+        '<div class="blast">💥 BOOM! METEOR BLASTED! 💥</div>',
+        unsafe_allow_html=True
+    )
+
+    st.success("Correct answer! You earned 10 points!")
+
+    # Play the original blast sound
+    st.audio(
+        create_blast_sound(),
+        format="audio/wav",
+        autoplay=True
+    )
+
+    st.markdown(
+        "<h3 style='text-align:center;'>⭐ Excellent work, Space Explorer!</h3>",
+        unsafe_allow_html=True
+    )
 
 elif st.session_state.feedback == "wrong":
+
     correct_answer = st.session_state.question_data["answer"]
 
-    st.error("That meteor is still in space! Try again in the next round.")
-    st.info(f"The correct answer was **{correct_answer}**.")
+    st.error("Not quite! That wasn't the correct meteoroid.")
+    st.info(f"The correct answer was: {correct_answer}")
 
 
-# ---------------- NEXT MISSION ----------------
+# ---------------- NEXT ROUND ----------------
 
 if st.session_state.answered:
-    if st.button("🚀 NEXT MISSION", type="primary"):
-        start_new_question()
+    if st.button("🚀 NEXT MISSION"):
+        next_question()
         st.rerun()
+
+
+# ---------------- RESTART ----------------
 
 st.write("")
 
